@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Resize + Marca de agua + Extraer info del nombre</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;700&display=swap');
+
+:root {
+  font-family: 'Open Sans', sans-serif;
+  color-scheme: dark;
+}
+
+body {
+  max-width: 980px;
+  margin: 28px auto;
+  padding: 20px;
+  line-height: 1.4;
+  color: #eee;
+  background: #111;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 14px;
+  color: #fff;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 18px;
+}
+
+.card {
+  background: #1b1b1b;
+  border: 1px solid #333;
+  padding: 14px;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+}
+
+label {
+  display: block;
+  font-size: 13px;
+  margin: 8px 0 6px;
+  color: #ddd;
+}
+
+input[type=text],
+input[type=number],
+select,
+textarea {
+  width: 100%;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #444;
+  background: #222;
+  color: #eee;
+}
+
+button {
+  background: #f58220;
+  color: white;
+  border: none;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:hover {
+  opacity: 0.9;
+}
+
+small {
+  color: #aaa;
+}
+
+canvas {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid #333;
+  background: #000;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.muted {
+  color: #aaa;
+  font-size: 13px;
+}
+
+  </style>
+</head>
+<body>
+  <h1>Scale-Down Seedstockers Images</h1>
+  <p class="muted">Strain - @Grower / 1000 x 900 / WEBP / < 250kb.</p>
+
+  <div class="grid">
+    <div class="card">
+      <label for="file">Select Image</label>
+      <input id="file" type="file" accept="image/*">
+      <div style="margin-top:10px" id="filenameInfo" class="muted"></div>
+
+      <label>Size</label>
+      <div class="row">
+        <input id="maxW" type="number" placeholder="Ancho máximo (px)" value="1000">
+        <input id="maxH" type="number" placeholder="Alto máximo (px)" value="900">
+      </div>
+      <label class="muted"><input id="keepAspect" type="checkbox" checked> Maintain proportion</label>
+
+      <label>Format</label>
+      <select id="format">
+        <option value="image/webp">WEBP</option>
+        <option value="image/png">PNG</option>
+        <option value="image/jpeg">JPEG</option>
+      </select>
+
+      <hr style="margin:12px 0">
+      <label>Seedstockers Logo</label>
+      <input id="wmText" type="text" placeholder="ej: seedstockers.com" value="seedstockers.com">
+      <input id="wmImageFile" type="file" accept="image/*">
+
+      <hr style="margin:12px 0">
+      <label>Strain - @Grower</label>
+      <small class="muted">Use names as above:</code></small>
+      <textarea id="line1" rows="2" placeholder="Line 1"></textarea>
+      <textarea id="line2" rows="2" placeholder="Line 2"></textarea>
+
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+        <button id="process">Download</button>
+        <button id="previewBtn" style="background:#eee;color:#111">Preview</button>
+        <div id="status" class="muted"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Preview</strong>
+      <canvas id="canvas" width="800" height="600"></canvas>
+      <p class="muted"><strong>Line 1:</strong> <span id="showLine1"></span></p>
+      <p class="muted"><strong>Line 2:</strong> <span id="showLine2"></span></p>
+    </div>
+  </div>
+
+  <script>
+    const fileInput=document.getElementById('file');
+    const filenameInfo=document.getElementById('filenameInfo');
+    const canvas=document.getElementById('canvas');
+    const ctx=canvas.getContext('2d');
+    const maxW=document.getElementById('maxW');
+    const maxH=document.getElementById('maxH');
+    const keepAspect=document.getElementById('keepAspect');
+    const format=document.getElementById('format');
+    const wmText=document.getElementById('wmText');
+    const wmImageFile=document.getElementById('wmImageFile');
+    const line1=document.getElementById('line1');
+    const line2=document.getElementById('line2');
+    const showLine1=document.getElementById('showLine1');
+    const showLine2=document.getElementById('showLine2');
+    const processBtn=document.getElementById('process');
+    const previewBtn=document.getElementById('previewBtn');
+    const status=document.getElementById('status');
+
+    let originalImage=null;
+    let wmImage=null;
+    let originalFilename='output';
+
+    fileInput.addEventListener('change',async(e)=>{
+      const f=e.target.files[0];
+      if(!f) return;
+      filenameInfo.textContent=`Archivo: ${f.name}`;
+      originalFilename=f.name.replace(/\.[^.]+$/,'');
+      originalImage=await loadImageFromFile(f);
+      extractFromFilename(f.name);
+      drawPreview();
+    });
+
+    wmImageFile.addEventListener('change',async(e)=>{
+      const f=e.target.files[0];
+      if(!f) return;
+      wmImage=await loadImageFromFile(f);
+    });
+
+    processBtn.addEventListener('click',async(e)=>{
+      e.preventDefault();
+      if(!originalImage) return alert('Carga primero una imagen.');
+      const blob=await processImage(true);
+      const ext=format.value.split('/')[1].replace('jpeg','jpg');
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);
+      a.download=`${originalFilename}.${ext}`;
+      a.click();
+    });
+
+    previewBtn.addEventListener('click',drawPreview);
+
+    function loadImageFromFile(file){
+      return new Promise((resolve,reject)=>{
+        const r=new FileReader();
+        r.onload=()=>{
+          const img=new Image();
+          img.onload=()=>resolve(img);
+          img.onerror=reject;
+          img.src=r.result;
+        };
+        r.readAsDataURL(file);
+      });
+    }
+
+    function extractFromFilename(name){
+      const only=name.replace(/\.[^.]+$/,'');
+      const delimiters=['__',' - ','|','~','_'];
+      let parts=[only];
+      for(const d of delimiters){
+        if(only.includes(d)){parts=only.split(d).map(s=>s.trim());break;}
+      }
+      line1.value=parts[0]||'';
+      line2.value=parts[1]||'';
+      showLine1.textContent=line1.value||'-';
+      showLine2.textContent=line2.value||'-';
+    }
+
+    function fitSize(w,h,maxW,maxH,keep){
+      if(!keep) return [Math.min(w,maxW),Math.min(h,maxH)];
+      const ratio=Math.min(maxW/w,maxH/h,1);
+      return [w*ratio,h*ratio];
+    }
+
+    async function processImage(returnBlob=false){
+      let targetW=parseInt(maxW.value)||1000;
+      let targetH=parseInt(maxH.value)||900;
+      let [w,h]=fitSize(originalImage.width,originalImage.height,targetW,targetH,keepAspect.checked);
+
+      let blob,sizeKB,quality=0.9;
+      const formatType=format.value;
+      do{
+        canvas.width=w;canvas.height=h;
+        ctx.clearRect(0,0,w,h);
+        ctx.drawImage(originalImage,0,0,w,h);
+
+        const pad=28;
+        const textWhite=line1.value.trim();
+        const textOrange=line2.value.trim();
+        const wm=wmText.value.trim();
+        const fontBase=Math.max(14,Math.round(w/28));
+
+        // --- NUEVA DISPOSICIÓN: ABAJO A LA DERECHA ---
+        const groupBottom=pad + fontBase*2.8;
+        const baseY=h - pad; 
+        let y=baseY - fontBase * 0.5;
+
+        // 1. Logo arriba del texto
+        if(wmImage){
+          const ratio=Math.min((w*0.22)/wmImage.width,(h*0.22)/wmImage.height,1);
+          const wmW=wmImage.width*ratio,wmH=wmImage.height*ratio;
+          ctx.drawImage(wmImage,w - wmW - pad, y - wmH - fontBase * 1.8, wmW, wmH);
+        } else if(wm){
+          ctx.font=`bold ${fontBase}px 'Open Sans'`;
+          const tw=ctx.measureText(wm).width;
+          ctx.fillStyle='rgba(255,255,255,0.9)';
+          ctx.fillText(wm, w - tw - pad, y - fontBase * 2.8);
+        }
+
+        // 2. Nombre (blanco)
+        if(textWhite){
+          ctx.font=`bold ${fontBase*0.9}px 'Open Sans'`;
+          ctx.fillStyle='white';
+          const w1=ctx.measureText(textWhite).width;
+          ctx.fillText(textWhite,w - w1 - pad,y - fontBase * 0.4);
+        }
+
+        // 3. Usuario (naranja)
+        if(textOrange){
+          ctx.save();
+          ctx.font=`bold ${fontBase*0.9}px 'Open Sans'`;
+          const w2=ctx.measureText(textOrange).width;
+          ctx.shadowBlur=fontBase*0.6;
+          ctx.fillStyle='#f58220';
+          ctx.fillText(textOrange,w - w2 - pad,y + fontBase * 0.8);
+          ctx.restore();
+        }
+
+        blob=await new Promise(r=>canvas.toBlob(r,formatType,quality));
+        sizeKB=blob.size/1024;
+
+        if(sizeKB>250){
+          if(quality>0.4) quality-=0.1;
+          else {w*=0.9;h*=0.9;}
+        }
+      }while(sizeKB>250 && w>400 && h>400);
+
+      status.textContent=`Tamaño final: ${sizeKB.toFixed(1)} KB`;
+      if(returnBlob) return blob;
+    }
+
+    function drawPreview(){
+      if(!originalImage)return alert('Carga una imagen');
+      processImage(false);
+    }
+  </script>
+</body>
+</html>
